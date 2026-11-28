@@ -14,6 +14,7 @@ mod archipelago;
 mod compat;
 mod config;
 mod constants;
+mod crash_stack;
 mod data;
 mod enemizer;
 mod enemy_files;
@@ -144,6 +145,7 @@ fn main_loop_hook() {
 
 fn main_setup() {
     exception_handler::install_exception_handler("dmc3_randomizer_latest.log");
+    crash_stack::install();
     if is_ddmk_loaded() {
         log::info!("DDMK is loaded!");
         log::warn!(

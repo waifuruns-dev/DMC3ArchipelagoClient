@@ -64,13 +64,22 @@ const fn e(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy 
 const fn e_plain(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
     PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true, plain_spawn: true, variant: None, boss: false }
 }
+/// Bosses swap in as variant 0 unless the entry sets one (another enemy's variant can turn a boss
+/// passive or stuck, e.g. Lady and Doppelganger with an Enigma's variant 1)
 const fn boss(mut enemy: PoolEnemy) -> PoolEnemy {
     enemy.boss = true;
+    if enemy.variant.is_none() {
+        enemy.variant = Some(0);
+    }
     enemy
 }
 const fn with_variant(mut enemy: PoolEnemy, variant: u32) -> PoolEnemy {
     enemy.variant = Some(variant);
     enemy
+}
+/// Can be swapped in, but its own spawns stay (the chessboard pieces)
+const fn spawn_only(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
+    PoolEnemy { id, name, file_sets, replaceable: false, spawnable: true, plain_spawn: true, variant: None, boss: false }
 }
 /// Only spawned through the test file (enemizer_force.txt), never by a seed
 const fn test_only(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
@@ -114,17 +123,17 @@ const POOL: &[PoolEnemy] = &[
     e_plain(32, "Blood-Goyle", &[9]),
     // Test only (enemizer_force.txt). Their own spawns are never swapped, so the chessboard
     // puzzle and boss fights stay as they are; these test them appearing in other rooms.
-    test_only(35, "Damned Chessmen Pawn", &[12]),
-    test_only(36, "Damned Chessmen Knight", &[12]),
-    test_only(37, "Damned Chessmen Bishop", &[12]),
-    test_only(38, "Damned Chessmen Rook", &[12]),
+    spawn_only(35, "Damned Chessmen Pawn", &[12]),
+    spawn_only(36, "Damned Chessmen Knight", &[12]),
+    spawn_only(37, "Damned Chessmen Bishop", &[12]),
+    spawn_only(38, "Damned Chessmen Rook", &[12]),
     boss(test_only(39, "Damned Chessmen Queen", &[13])),
     boss(test_only(40, "Damned Chessmen King", &[13])),
     boss(test_only(41, "Gigapede", &[14])),
     boss(test_only(43, "Cerberus", &[16])),
-    boss(test_only(45, "Agni & Rudra", &[18])),
+    boss(test_only(45, "Agni & Rudra", &[18])), // the pair crashes when one dies (combine event)
     boss(test_only(46, "Agni & Rudra Black", &[18])),
-    boss(test_only(47, "Agni & Rudra Red", &[18])),
+    boss(test_only(47, "Agni & Rudra Red", &[18])), // same as Black, kept out of seeds
     boss(test_only(48, "Agni & Rudra Blue", &[18])),
     boss(test_only(49, "Nevan", &[19])),
     boss(test_only(50, "Geryon", &[20])),
@@ -134,9 +143,9 @@ const POOL: &[PoolEnemy] = &[
     boss(test_only(55, "Lady", &[25])),
     // The variant picks which Vergil fight it is. 58 alone in enemizer_force.txt is variant 2
     // (what Crimson spawns); 58:0, 58:1 and 58:2 pick one.
-    boss(with_variant(test_only(58, "Vergil (variant 2)", &[26]), 2)),
-    boss(with_variant(test_only(58, "Vergil (variant 0)", &[26]), 0)),
-    boss(with_variant(test_only(58, "Vergil (variant 1)", &[26]), 1)),
+    boss(with_variant(test_only(58, "Vergil 3 (Mission 20)", &[26]), 2)),
+    boss(with_variant(test_only(58, "Vergil 1 (Mission 7)", &[26]), 0)),
+    boss(with_variant(test_only(58, "Vergil 2 (Mission 13)", &[26]), 1)),
     boss(test_only(62, "Jester", &[27])),
 ];
 // Never swapped either way: Leviathan. Chessmen and bosses above are test-only for now.
@@ -172,8 +181,9 @@ fn set_boss_camera_off(off: bool) {
 
 /// Test switch: if enemizer_force.txt (next to the game) holds an enemy id from POOL, every
 /// replaceable spawn becomes that enemy. Read again on every room change.
-/// Index into POOL. The file holds an id, or id:variant for enemies with several entries.
-static FORCED_ENEMY: Mutex<Option<usize>> = Mutex::new(None);
+/// Index into POOL, plus a variant to use instead of the entry's. The file holds an id, or
+/// id:variant (an entry with that variant if there is one, otherwise the enemy with that variant).
+static FORCED_ENEMY: Mutex<Option<(usize, Option<u32>)>> = Mutex::new(None);
 fn read_forced_enemy() {
     let path = std::env::current_exe()
         .ok()
@@ -186,15 +196,19 @@ fn read_forced_enemy() {
                 Some((id, variant)) => (id.trim().parse::<u32>().ok()?, Some(variant.trim().parse::<u32>().ok()?)),
                 None => (text.parse::<u32>().ok()?, None),
             };
-            POOL.iter().position(|e| e.id == id && (variant.is_none() || e.variant == variant))
+            match POOL.iter().position(|e| e.id == id && variant.is_some() && e.variant == variant) {
+                Some(index) => Some((index, None)),
+                None => POOL.iter().position(|e| e.id == id).map(|index| (index, variant)),
+            }
         });
     let mut current = FORCED_ENEMY.lock().unwrap_or_else(|e| e.into_inner());
     if *current != forced {
         match forced {
-            Some(index) => log::warn!(
-                "Enemizer test: every randomizable spawn is now {} ({})",
+            Some((index, variant)) => log::warn!(
+                "Enemizer test: every randomizable spawn is now {} ({}){}",
                 POOL[index].name,
-                POOL[index].id
+                POOL[index].id,
+                variant.map_or(String::new(), |v| format!(" with variant {}", v))
             ),
             None => log::info!("Enemizer test: forced enemy off"),
         }
@@ -211,13 +225,18 @@ struct RoomState {
     mission: u32,
     room: i32,
     spawns: u32,
+    /// Bosses swapped into this room so far (3+ bosses alive at once overflow something in the
+    /// game, seen with Beowulf, Cerberus and Arkham), capped at MAX_BOSSES_PER_ROOM
+    bosses: u32,
 }
-static ROOM_STATE: Mutex<RoomState> = Mutex::new(RoomState { mission: 0, room: -1, spawns: 0 });
+const MAX_BOSSES_PER_ROOM: u32 = 1;
+static ROOM_STATE: Mutex<RoomState> =
+    Mutex::new(RoomState { mission: 0, room: -1, spawns: 0, bosses: 0 });
 
 /// Called when a room loads (including reloading the same room): restarts the spawn numbering
 pub(crate) fn reset_room() {
     let mut state = ROOM_STATE.lock().unwrap_or_else(|e| e.into_inner());
-    *state = RoomState { mission: 0, room: -1, spawns: 0 };
+    *state = RoomState { mission: 0, room: -1, spawns: 0, bosses: 0 };
     set_boss_camera_off(false);
 }
 
@@ -250,7 +269,7 @@ extern "C" fn spawn_enemy_hook(this: usize, data: usize) -> usize {
     let spawn_number = {
         let mut state = ROOM_STATE.lock().unwrap_or_else(|e| e.into_inner());
         if state.mission != mission || state.room != room {
-            *state = RoomState { mission, room, spawns: 0 };
+            *state = RoomState { mission, room, spawns: 0, bosses: 0 };
             read_forced_enemy();
             log::debug!(
                 "Enemizer: room M{} R{}, game's loaded enemy file sets {:?}, all enemy files ready: {}",
@@ -279,17 +298,39 @@ extern "C" fn spawn_enemy_hook(this: usize, data: usize) -> usize {
         position[2]
     );
 
-    let Some((pick, use_all_files)) = pick_replacement(enemy, mission, room, position) else {
+    // Research: the whole 128-byte spawn data, to find fields like the Arachne "mother" flag
+    {
+        let mut raw = [0u8; 128];
+        if crate::skill_manager::safe_read(data, &mut raw) {
+            let hex: Vec<String> = raw.chunks(4).map(|w| format!("{:02X}{:02X}{:02X}{:02X}", w[0], w[1], w[2], w[3])).collect();
+            log::debug!("Spawn data M{} R{} #{}: {}", mission, room, spawn_number, hex.join(" "));
+        }
+    }
+
+    let Some((pick, variant_override, use_all_files)) = pick_replacement(enemy, mission, room, position) else {
         return unsafe { orig(this, data) };
     };
-    let new_enemy = pick.id;
     if pick.boss {
+        let mut state = ROOM_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if state.bosses >= MAX_BOSSES_PER_ROOM {
+            log::debug!(
+                "Enemizer: M{} R{} #{} stays as it is (already {} swapped-in boss in this room)",
+                mission,
+                room,
+                spawn_number,
+                state.bosses
+            );
+            return unsafe { orig(this, data) };
+        }
+        state.bosses += 1;
+        drop(state);
         set_boss_camera_off(true);
     }
+    let new_enemy = pick.id;
     let method_ptr = (data + 0x22) as *mut u16;
     let variant_ptr = (data + 0x28) as *mut u32;
     let plain = pick.plain_spawn;
-    let new_variant = pick.variant.unwrap_or(variant);
+    let new_variant = variant_override.or(pick.variant).unwrap_or(variant);
     log::debug!(
         "Enemizer: M{} R{} #{} {} -> {} (spawn method {}, variant {})",
         mission,
@@ -329,7 +370,7 @@ fn pick_replacement(
     mission: u32,
     room: i32,
     position: [f32; 4],
-) -> Option<(&'static PoolEnemy, bool)> {
+) -> Option<(&'static PoolEnemy, Option<u32>, bool)> {
     let (mode, seed) = {
         let mapping = MAPPING.read().ok()?;
         let mapping = mapping.as_ref()?;
@@ -348,7 +389,7 @@ fn pick_replacement(
 
     enemy_files::start_loading();
     let all_files = enemy_files::ready();
-    if let Some(index) = forced {
+    if let Some((index, variant_override)) = forced {
         let forced = &POOL[index];
         if forced.id == 34 {
             patch_soul_eater_visibility();
@@ -356,7 +397,7 @@ fn pick_replacement(
         let has_files = all_files
             || enemy_files::loaded_file_sets()
                 .is_some_and(|loaded| forced.file_sets.iter().any(|set| loaded.contains(set)));
-        return has_files.then_some((forced, all_files));
+        return has_files.then_some((forced, variant_override, all_files));
     }
     let choices: Vec<&'static PoolEnemy> = if all_files {
         POOL.iter().filter(|e| e.spawnable).collect()
@@ -388,7 +429,7 @@ fn pick_replacement(
     if pick.id == 34 {
         patch_soul_eater_visibility();
     }
-    Some((pick, all_files))
+    Some((pick, None, all_files))
 }
 
 /// splitmix64 finalizer

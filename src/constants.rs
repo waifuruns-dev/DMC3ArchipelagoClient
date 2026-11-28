@@ -965,3 +965,10 @@ pub const ALTERNATE_SPAWNS: [(i32, u32, &str); 2] = [
     // Spiral spawns in Mission 14 (room 225) if you don't own it; Mission 9 uses room 206.
     (225, 0x1F, "Mission #9 - Spiral"),
 ];
+
+/// Guns whose later spawns also count for their check: (item id, item name, location, room,
+/// missions). The spawn rooms are the same in every mission that has them.
+pub const GUN_RESPAWNS: [(u32, &str, &str, i32, &[u32]); 2] = [
+    (0x1E, "Artemis", "Mission #6 - Artemis", 117, &[16, 19]),
+    (0x1F, "Spiral", "Mission #9 - Spiral", 225, &[14, 16, 19]),
+];

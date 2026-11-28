@@ -104,12 +104,32 @@ const POOL: &[PoolEnemy] = &[
     with_variant(e_plain(30, "Dullahan", &[7]), 0), // 0 fights the player
     with_variant(e_plain(31, "Enigma", &[8]), 1), // what the game uses for Enigmas
     e_plain(34, "Soul Eater", &[11]), // needs SOUL_EATER_VISIBLE_PATCH
-    // Crashes in collision code according to Crimson; being investigated
-    test_only(32, "Blood-Goyle", &[9]),
+    // Crimson's notes say it crashes in collision code (in LDK mode); worked in testing
+    e_plain(32, "Blood-Goyle", &[9]),
+    // Test only (enemizer_force.txt). Their own spawns are never swapped, so the chessboard
+    // puzzle and boss fights stay as they are; these test them appearing in other rooms.
+    test_only(35, "Damned Chessmen Pawn", &[12]),
+    test_only(36, "Damned Chessmen Knight", &[12]),
+    test_only(37, "Damned Chessmen Bishop", &[12]),
+    test_only(38, "Damned Chessmen Rook", &[12]),
+    test_only(39, "Damned Chessmen Queen", &[13]),
+    test_only(40, "Damned Chessmen King", &[13]),
+    test_only(41, "Gigapede", &[14]),
+    test_only(43, "Cerberus", &[16]),
+    test_only(45, "Agni & Rudra", &[18]),
+    test_only(46, "Agni & Rudra Black", &[18]),
+    test_only(47, "Agni & Rudra Red", &[18]),
+    test_only(48, "Agni & Rudra Blue", &[18]),
+    test_only(49, "Nevan", &[19]),
+    test_only(50, "Geryon", &[20]),
+    test_only(51, "Beowulf", &[21]),
+    test_only(52, "Doppelganger", &[22]),
+    test_only(53, "Arkham", &[23]),
+    test_only(55, "Lady", &[25]),
+    with_variant(test_only(58, "Vergil", &[26]), 2), // Crimson spawns boss Vergil as variant 2
+    test_only(62, "Jester", &[27]),
 ];
-// Never swapped either way (bosses and room-bound enemies):
-// Damned Chessmen (chessboard puzzle), Gigapede (moves along its room's track), Cerberus,
-// Agni & Rudra, Nevan, Geryon, Beowulf, Doppelganger, Arkham, Lady, Vergil, Leviathan, Jester.
+// Never swapped either way: Leviathan. Chessmen and bosses above are test-only for now.
 
 /// Soul Eaters only turn visible when their room's logic says so; spawned anywhere else they
 /// could stay invisible (unkillable). Crimson's patch: dmc3.exe+E94E2 jne -> jmp, always visible.

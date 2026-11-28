@@ -51,17 +51,24 @@ struct PoolEnemy {
     /// When swapped in, spawn with method 0 ("just appear", what Crimson's enemy spawner uses)
     /// instead of the replaced enemy's entrance, which this enemy may not support
     plain_spawn: bool,
+    /// When swapped in, spawn with this variant instead of the replaced enemy's (variants mean
+    /// different things per enemy: a Dullahan given an Enigma's variant 1 flies a scripted path)
+    variant: Option<u32>,
 }
 const fn e(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
-    PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true, plain_spawn: false }
+    PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true, plain_spawn: false, variant: None }
 }
 /// Added after the first enemizer test: spawned with method 0
 const fn e_plain(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
-    PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true, plain_spawn: true }
+    PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true, plain_spawn: true, variant: None }
+}
+const fn with_variant(mut enemy: PoolEnemy, variant: u32) -> PoolEnemy {
+    enemy.variant = Some(variant);
+    enemy
 }
 /// Only spawned through the test file (enemizer_force.txt), never by a seed
 const fn test_only(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
-    PoolEnemy { id, name, file_sets, replaceable: false, spawnable: false, plain_spawn: true }
+    PoolEnemy { id, name, file_sets, replaceable: false, spawnable: false, plain_spawn: true, variant: None }
 }
 const POOL: &[PoolEnemy] = &[
     e(0, "Hell Pride 1", HELL_FILE_SETS),
@@ -94,8 +101,8 @@ const POOL: &[PoolEnemy] = &[
     e_plain(26, "Hell Vanguard", &[3]),
     e(28, "Arachne", &[5]),
     e(29, "The Fallen", &[6]),
-    e_plain(30, "Dullahan", &[7]),
-    e_plain(31, "Enigma", &[8]),
+    with_variant(e_plain(30, "Dullahan", &[7]), 0), // 0 fights the player
+    with_variant(e_plain(31, "Enigma", &[8]), 1), // what the game uses for Enigmas
     e_plain(34, "Soul Eater", &[11]), // needs SOUL_EATER_VISIBLE_PATCH
     // Crashes in collision code according to Crimson; being investigated
     test_only(32, "Blood-Goyle", &[9]),
@@ -220,21 +227,25 @@ extern "C" fn spawn_enemy_hook(this: usize, data: usize) -> usize {
         return unsafe { orig(this, data) };
     };
     let method_ptr = (data + 0x22) as *mut u16;
+    let variant_ptr = (data + 0x28) as *mut u32;
     let plain = pool_enemy(new_enemy).is_some_and(|e| e.plain_spawn);
+    let new_variant = pool_enemy(new_enemy).and_then(|e| e.variant).unwrap_or(variant);
     log::debug!(
-        "Enemizer: M{} R{} #{} {} -> {} (spawn method {})",
+        "Enemizer: M{} R{} #{} {} -> {} (spawn method {}, variant {})",
         mission,
         room,
         spawn_number,
         pool_enemy(enemy).map_or("?", |e| e.name),
         pool_enemy(new_enemy).map_or("?", |e| e.name),
-        if plain { 0 } else { spawn_method }
+        if plain { 0 } else { spawn_method },
+        new_variant
     );
     unsafe {
         enemy_ptr.write_unaligned(new_enemy);
         if plain {
             method_ptr.write_unaligned(0);
         }
+        variant_ptr.write_unaligned(new_variant);
         let res = if use_all_files {
             enemy_files::with_all_enemy_files(|| orig(this, data))
         } else {
@@ -243,6 +254,7 @@ extern "C" fn spawn_enemy_hook(this: usize, data: usize) -> usize {
         // Put the room's own spawn data back the way it was
         enemy_ptr.write_unaligned(enemy);
         method_ptr.write_unaligned(spawn_method);
+        variant_ptr.write_unaligned(variant);
         if res == 0 {
             log::warn!("Enemizer: the game didn't spawn {}", new_enemy);
         }

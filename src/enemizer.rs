@@ -24,7 +24,6 @@ use crate::create_hook;
 use crate::data::game_structs::{GameData, SessionData};
 use crate::enemy_files;
 use crate::mapping::MAPPING;
-use crate::utilities::DMC3_ADDRESS;
 use minhook::{MH_STATUS, MinHook};
 use std::sync::{Mutex, OnceLock};
 
@@ -44,40 +43,94 @@ struct PoolEnemy {
     id: u32,
     name: &'static str,
     file_sets: &'static [u32],
+    /// This enemy's spawns can be swapped for another enemy
+    replaceable: bool,
+    /// This enemy can be swapped in for another enemy
+    spawnable: bool,
+}
+const fn e(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
+    PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true }
+}
+/// Only spawned through the test file (enemizer_force.txt), never by a seed
+const fn test_only(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
+    PoolEnemy { id, name, file_sets, replaceable: false, spawnable: false }
 }
 const POOL: &[PoolEnemy] = &[
-    PoolEnemy { id: 0, name: "Hell Pride 1", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 1, name: "Hell Pride 2", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 2, name: "Hell Pride 3", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 3, name: "Hell Pride 4", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 4, name: "Hell Gluttony 1", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 5, name: "Hell Gluttony 2", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 6, name: "Hell Gluttony 3", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 7, name: "Hell Gluttony 4", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 8, name: "Hell Lust 1", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 9, name: "Hell Lust 2", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 10, name: "Hell Lust 3", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 11, name: "Hell Lust 4", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 12, name: "Hell Sloth 1", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 13, name: "Hell Sloth 2", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 14, name: "Hell Sloth 3", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 15, name: "Hell Sloth 4", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 16, name: "Hell Wrath 1", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 17, name: "Hell Wrath 2", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 18, name: "Hell Wrath 3", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 19, name: "Hell Wrath 4", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 20, name: "Hell Greed 1", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 21, name: "Hell Greed 2", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 22, name: "Hell Greed 3", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 23, name: "Hell Greed 4", file_sets: HELL_FILE_SETS },
-    PoolEnemy { id: 24, name: "Abyss", file_sets: &[1] },
-    PoolEnemy { id: 25, name: "Envy", file_sets: &[2] },
-    PoolEnemy { id: 28, name: "Arachne", file_sets: &[5] },
-    PoolEnemy { id: 29, name: "The Fallen", file_sets: &[6] },
+    e(0, "Hell Pride 1", HELL_FILE_SETS),
+    e(1, "Hell Pride 2", HELL_FILE_SETS),
+    e(2, "Hell Pride 3", HELL_FILE_SETS),
+    e(3, "Hell Pride 4", HELL_FILE_SETS),
+    e(4, "Hell Gluttony 1", HELL_FILE_SETS),
+    e(5, "Hell Gluttony 2", HELL_FILE_SETS),
+    e(6, "Hell Gluttony 3", HELL_FILE_SETS),
+    e(7, "Hell Gluttony 4", HELL_FILE_SETS),
+    e(8, "Hell Lust 1", HELL_FILE_SETS),
+    e(9, "Hell Lust 2", HELL_FILE_SETS),
+    e(10, "Hell Lust 3", HELL_FILE_SETS),
+    e(11, "Hell Lust 4", HELL_FILE_SETS),
+    e(12, "Hell Sloth 1", HELL_FILE_SETS),
+    e(13, "Hell Sloth 2", HELL_FILE_SETS),
+    e(14, "Hell Sloth 3", HELL_FILE_SETS),
+    e(15, "Hell Sloth 4", HELL_FILE_SETS),
+    e(16, "Hell Wrath 1", HELL_FILE_SETS),
+    e(17, "Hell Wrath 2", HELL_FILE_SETS),
+    e(18, "Hell Wrath 3", HELL_FILE_SETS),
+    e(19, "Hell Wrath 4", HELL_FILE_SETS),
+    e(20, "Hell Greed 1", HELL_FILE_SETS),
+    e(21, "Hell Greed 2", HELL_FILE_SETS),
+    e(22, "Hell Greed 3", HELL_FILE_SETS),
+    e(23, "Hell Greed 4", HELL_FILE_SETS),
+    e(24, "Abyss", &[1]),
+    e(25, "Envy", &[2]),
+    // Added after the first enemizer test; Crimson only kept these out of its LDK mode
+    e(26, "Hell Vanguard", &[3]),
+    e(28, "Arachne", &[5]),
+    e(29, "The Fallen", &[6]),
+    e(30, "Dullahan", &[7]),
+    e(31, "Enigma", &[8]),
+    e(34, "Soul Eater", &[11]), // needs SOUL_EATER_VISIBLE_PATCH
+    // Crashes in collision code according to Crimson; being investigated
+    test_only(32, "Blood-Goyle", &[9]),
 ];
-// Never swapped either way (bosses, puzzle enemies, and the ones Crimson found buggy or crashy):
-// Hell Vanguard, Dullahan, Enigma, Blood-Goyle, Soul Eater, Damned Chessmen, Gigapede, Cerberus,
+// Never swapped either way (bosses and room-bound enemies):
+// Damned Chessmen (chessboard puzzle), Gigapede (moves along its room's track), Cerberus,
 // Agni & Rudra, Nevan, Geryon, Beowulf, Doppelganger, Arkham, Lady, Vergil, Leviathan, Jester.
+
+/// Soul Eaters only turn visible when their room's logic says so; spawned anywhere else they
+/// could stay invisible (unkillable). Crimson's patch: dmc3.exe+E94E2 jne -> jmp, always visible.
+const SOUL_EATER_VISIBLE_PATCH: usize = 0xE94E2;
+static SOUL_EATER_PATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn patch_soul_eater_visibility() {
+    if !SOUL_EATER_PATCHED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        unsafe { crate::utilities::replace_single_byte_with_base_addr(SOUL_EATER_VISIBLE_PATCH, 0xEB) };
+        log::info!("Enemizer: Soul Eaters are always visible");
+    }
+}
+
+/// Test switch: if enemizer_force.txt (next to the game) holds an enemy id from POOL, every
+/// replaceable spawn becomes that enemy. Read again on every room change.
+static FORCED_ENEMY: Mutex<Option<u32>> = Mutex::new(None);
+fn read_forced_enemy() {
+    let path = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("enemizer_force.txt")));
+    let forced = path
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .filter(|id| pool_enemy(*id).is_some());
+    let mut current = FORCED_ENEMY.lock().unwrap_or_else(|e| e.into_inner());
+    if *current != forced {
+        match forced {
+            Some(id) => log::warn!(
+                "Enemizer test: every randomizable spawn is now {} ({})",
+                pool_enemy(id).map_or("?", |e| e.name),
+                id
+            ),
+            None => log::info!("Enemizer test: forced enemy off"),
+        }
+    }
+    *current = forced;
+}
 
 fn pool_enemy(id: u32) -> Option<&'static PoolEnemy> {
     POOL.iter().find(|e| e.id == id)
@@ -127,6 +180,7 @@ extern "C" fn spawn_enemy_hook(this: usize, data: usize) -> usize {
         let mut state = ROOM_STATE.lock().unwrap_or_else(|e| e.into_inner());
         if state.mission != mission || state.room != room {
             *state = RoomState { mission, room, spawns: 0 };
+            read_forced_enemy();
             log::debug!(
                 "Enemizer: room M{} R{}, game's loaded enemy file sets {:?}, all enemy files ready: {}",
                 mission,
@@ -189,20 +243,35 @@ fn pick_replacement(enemy: u32, mission: u32, room: i32, position: [f32; 4]) -> 
         let mapping = mapping.as_ref()?;
         (mapping.enemy_randomizer, mapping.enemizer_seed)
     };
-    if mode == MODE_OFF || mission == 0 {
+    if mission == 0 {
         return None;
     }
-    pool_enemy(enemy)?;
+    let forced = *FORCED_ENEMY.lock().unwrap_or_else(|e| e.into_inner());
+    if forced.is_none() && mode == MODE_OFF {
+        return None;
+    }
+    if !pool_enemy(enemy)?.replaceable {
+        return None;
+    }
 
     enemy_files::start_loading();
     let all_files = enemy_files::ready();
+    if let Some(id) = forced {
+        if id == 34 {
+            patch_soul_eater_visibility();
+        }
+        let has_files = all_files
+            || enemy_files::loaded_file_sets()
+                .is_some_and(|loaded| pool_enemy(id).unwrap().file_sets.iter().any(|set| loaded.contains(set)));
+        return has_files.then_some((id, all_files));
+    }
     let choices: Vec<u32> = if all_files {
-        POOL.iter().map(|e| e.id).collect()
+        POOL.iter().filter(|e| e.spawnable).map(|e| e.id).collect()
     } else {
         // Not ready yet: only enemies whose files the game itself has loaded
         let loaded = enemy_files::loaded_file_sets()?;
         POOL.iter()
-            .filter(|e| e.file_sets.iter().any(|set| loaded.contains(set)))
+            .filter(|e| e.spawnable && e.file_sets.iter().any(|set| loaded.contains(set)))
             .map(|e| e.id)
             .collect()
     };
@@ -223,7 +292,11 @@ fn pick_replacement(enemy: u32, mission: u32, room: i32, position: [f32; 4]) -> 
         _ => return None,
     };
     let hash = mix(seed ^ mix((mission as u64) << 48 ^ (room as u32 as u64) << 32 ^ key));
-    Some((choices[(hash % choices.len() as u64) as usize], all_files))
+    let pick = choices[(hash % choices.len() as u64) as usize];
+    if pick == 34 {
+        patch_soul_eater_visibility();
+    }
+    Some((pick, all_files))
 }
 
 /// splitmix64 finalizer

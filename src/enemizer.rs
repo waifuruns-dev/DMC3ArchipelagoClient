@@ -24,6 +24,7 @@ use crate::create_hook;
 use crate::data::game_structs::{GameData, SessionData};
 use crate::enemy_files;
 use crate::mapping::MAPPING;
+use crate::utilities::DMC3_ADDRESS;
 use minhook::{MH_STATUS, MinHook};
 use std::sync::{Mutex, OnceLock};
 

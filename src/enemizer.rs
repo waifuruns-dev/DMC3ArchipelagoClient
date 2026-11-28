@@ -48,13 +48,20 @@ struct PoolEnemy {
     replaceable: bool,
     /// This enemy can be swapped in for another enemy
     spawnable: bool,
+    /// When swapped in, spawn with method 0 ("just appear", what Crimson's enemy spawner uses)
+    /// instead of the replaced enemy's entrance, which this enemy may not support
+    plain_spawn: bool,
 }
 const fn e(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
-    PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true }
+    PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true, plain_spawn: false }
+}
+/// Added after the first enemizer test: spawned with method 0
+const fn e_plain(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
+    PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true, plain_spawn: true }
 }
 /// Only spawned through the test file (enemizer_force.txt), never by a seed
 const fn test_only(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
-    PoolEnemy { id, name, file_sets, replaceable: false, spawnable: false }
+    PoolEnemy { id, name, file_sets, replaceable: false, spawnable: false, plain_spawn: true }
 }
 const POOL: &[PoolEnemy] = &[
     e(0, "Hell Pride 1", HELL_FILE_SETS),
@@ -84,12 +91,12 @@ const POOL: &[PoolEnemy] = &[
     e(24, "Abyss", &[1]),
     e(25, "Envy", &[2]),
     // Added after the first enemizer test; Crimson only kept these out of its LDK mode
-    e(26, "Hell Vanguard", &[3]),
+    e_plain(26, "Hell Vanguard", &[3]),
     e(28, "Arachne", &[5]),
     e(29, "The Fallen", &[6]),
-    e(30, "Dullahan", &[7]),
-    e(31, "Enigma", &[8]),
-    e(34, "Soul Eater", &[11]), // needs SOUL_EATER_VISIBLE_PATCH
+    e_plain(30, "Dullahan", &[7]),
+    e_plain(31, "Enigma", &[8]),
+    e_plain(34, "Soul Eater", &[11]), // needs SOUL_EATER_VISIBLE_PATCH
     // Crashes in collision code according to Crimson; being investigated
     test_only(32, "Blood-Goyle", &[9]),
 ];
@@ -212,16 +219,22 @@ extern "C" fn spawn_enemy_hook(this: usize, data: usize) -> usize {
     let Some((new_enemy, use_all_files)) = pick_replacement(enemy, mission, room, position) else {
         return unsafe { orig(this, data) };
     };
+    let method_ptr = (data + 0x22) as *mut u16;
+    let plain = pool_enemy(new_enemy).is_some_and(|e| e.plain_spawn);
     log::debug!(
-        "Enemizer: M{} R{} #{} {} -> {}",
+        "Enemizer: M{} R{} #{} {} -> {} (spawn method {})",
         mission,
         room,
         spawn_number,
         pool_enemy(enemy).map_or("?", |e| e.name),
-        pool_enemy(new_enemy).map_or("?", |e| e.name)
+        pool_enemy(new_enemy).map_or("?", |e| e.name),
+        if plain { 0 } else { spawn_method }
     );
     unsafe {
         enemy_ptr.write_unaligned(new_enemy);
+        if plain {
+            method_ptr.write_unaligned(0);
+        }
         let res = if use_all_files {
             enemy_files::with_all_enemy_files(|| orig(this, data))
         } else {
@@ -229,6 +242,7 @@ extern "C" fn spawn_enemy_hook(this: usize, data: usize) -> usize {
         };
         // Put the room's own spawn data back the way it was
         enemy_ptr.write_unaligned(enemy);
+        method_ptr.write_unaligned(spawn_method);
         if res == 0 {
             log::warn!("Enemizer: the game didn't spawn {}", new_enemy);
         }

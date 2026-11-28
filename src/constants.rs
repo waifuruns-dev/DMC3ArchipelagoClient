@@ -966,10 +966,9 @@ pub const ALTERNATE_SPAWNS: [(i32, u32, &str); 2] = [
     (225, 0x1F, "Mission #9 - Spiral"),
 ];
 
-/// Guns whose later spawns also count for their check: (item id, item name, location, missions).
-/// The mod clears the gun's "picked up" flag in these missions while the check isn't sent, so the
-/// spawn appears even if you already have the gun.
-pub const GUN_RESPAWNS: [(u32, &str, &str, &[u32]); 2] = [
-    (0x1E, "Artemis", "Mission #6 - Artemis", &[16, 19]),
-    (0x1F, "Spiral", "Mission #9 - Spiral", &[14, 16, 19]),
+/// Guns whose later spawns also count for their check: (item id, item name, location, room,
+/// missions). The spawn rooms are the same in every mission that has them.
+pub const GUN_RESPAWNS: [(u32, &str, &str, i32, &[u32]); 2] = [
+    (0x1E, "Artemis", "Mission #6 - Artemis", 117, &[16, 19]),
+    (0x1F, "Spiral", "Mission #9 - Spiral", 225, &[14, 16, 19]),
 ];

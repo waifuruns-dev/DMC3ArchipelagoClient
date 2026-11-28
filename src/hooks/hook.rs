@@ -620,28 +620,48 @@ fn set_relevant_key_items() {
                     }
                 }
 
-                // Artemis and Spiral spawn again in later missions only if the game thinks you
-                // don't have them. While their check isn't sent, clear the "picked up" flag (you
-                // keep the gun) so the pickup appears and can be collected for the check.
-                let client = core.connection.client().unwrap();
-                for (_, gun, loc, missions) in GUN_RESPAWNS.iter() {
-                    if missions.contains(&s.mission)
-                        && data.items.contains(*gun)
-                        && !client.checked_locations().any(|location| location.name() == *loc)
-                    {
-                        log::debug!(
-                            "Letting {} spawn in mission {} room {} for {}",
-                            gun,
-                            s.mission,
-                            s.room,
-                            loc
-                        );
-                        set_loc_chk_flg(gun, false);
-                    }
-                }
             }
         })
         .unwrap();
+    }
+}
+
+/// Artemis and Spiral spawn again in a later mission's room only if the game thinks you don't
+/// own them. While their check isn't sent, hide the gun in that room (inventory, picked-up flag
+/// and weapon unlock list; equipped slots are left alone) so the pickup appears. Every room load
+/// first puts all three back (set_weapons_in_inv does the inventory and flag).
+fn hide_respawning_guns() {
+    let Ok(data) = ARCHIPELAGO_DATA.read() else {
+        return;
+    };
+    let Ok(core_guard) = AP_CORE.get().unwrap().lock() else {
+        return;
+    };
+    let Some(client) = core_guard.connection.client() else {
+        return;
+    };
+    let (mission, room) = match SessionData::with_read(|s| (s.mission, s.room)) {
+        Ok(v) => v,
+        Err(_) => return,
+    };
+    for (_, gun, loc, gun_room, missions) in GUN_RESPAWNS.iter() {
+        let owned = data.items.contains(*gun);
+        let unlock_index = get_unlocked_weapon_id(gun) as usize;
+        let hide = owned
+            && room == *gun_room
+            && missions.contains(&mission)
+            && !client.checked_locations().any(|location| location.name() == *loc);
+        let _ = SessionData::with_mut(|s| s.weapon_style_unlocks[unlock_index] = owned && !hide);
+        if hide {
+            set_item(gun, false, true);
+            log::debug!(
+                "Hiding {} in mission {} room {} so its spawn appears for {} (inventory, picked-up flag, unlock list)",
+                gun,
+                mission,
+                room,
+                loc
+            );
+        }
     }
 }
 
@@ -671,6 +691,7 @@ pub fn load_new_room(param_1: usize) -> bool {
     }
     set_weapons_in_inv(&ARCHIPELAGO_DATA.read().unwrap());
     set_relevant_key_items();
+    hide_respawning_guns();
     check_handler::clear_high_roller();
     LAST_OBTAINED_ID.store(0, Ordering::SeqCst); // Should stop random item jumpscares
     if let Some(mapping) = MAPPING.read().unwrap().as_ref()

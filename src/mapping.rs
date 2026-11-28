@@ -321,8 +321,8 @@ pub fn get_locations_by_room(client: &Client<ModModeData>, room: i32) -> Vec<Loc
     locations.extend(
         crate::constants::GUN_RESPAWNS
             .iter()
-            .filter(|(_, _, _, missions)| missions.contains(&mission))
-            .filter_map(|(_, _, key, _)| current_game.location_by_name(*key)),
+            .filter(|(_, _, _, _, missions)| missions.contains(&mission))
+            .filter_map(|(_, _, key, _, _)| current_game.location_by_name(*key)),
     );
     locations.retain(|loc| in_seed.contains(&loc.id()));
     locations

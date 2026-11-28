@@ -89,7 +89,7 @@ pub fn get_location_name_by_data(location_data: &Location) -> Result<&'static st
     }
     // A gun's later spawn (e.g. Spiral in Mission 16 or 19) in a room not listed above
     if location_data.location_type == LocationType::Standard
-        && let Some((_, _, key, _)) = constants::GUN_RESPAWNS.iter().find(|(item_id, _, _, missions)| {
+        && let Some((_, _, key, _, _)) = constants::GUN_RESPAWNS.iter().find(|(item_id, _, _, _, missions)| {
             *item_id == location_data.item_id && missions.contains(&location_data.mission)
         })
     {

@@ -782,7 +782,11 @@ const SHOP_RESULT_DISTANCE: usize = 0xD0;
 
 /// The last four words of a skill list never change (no purchasable skills in them)
 fn looks_like_skill_list(w: [u32; 8]) -> bool {
-    w[4..] == DEFAULT_SKILLS[4..]
+    // Words 4-7 only change for purchasable skills (the Air Hikes are in word 6), so compare
+    // them with those flags masked out: received skills must not hide the list
+    static PURCHASE_MASKS: LazyLock<[u32; 8]> =
+        LazyLock::new(|| std::array::from_fn(purchase_bits));
+    (4..8).all(|i| (w[i] & !PURCHASE_MASKS[i]) == (DEFAULT_SKILLS[i] & !PURCHASE_MASKS[i]))
 }
 
 /// Addresses of the shop's list and the list 0xD0 after it

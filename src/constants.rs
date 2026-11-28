@@ -965,3 +965,11 @@ pub const ALTERNATE_SPAWNS: [(i32, u32, &str); 2] = [
     // Spiral spawns in Mission 14 (room 225) if you don't own it; Mission 9 uses room 206.
     (225, 0x1F, "Mission #9 - Spiral"),
 ];
+
+/// Guns whose later spawns also count for their check: (item id, item name, location, missions).
+/// The mod clears the gun's "picked up" flag in these missions while the check isn't sent, so the
+/// spawn appears even if you already have the gun.
+pub const GUN_RESPAWNS: [(u32, &str, &str, &[u32]); 2] = [
+    (0x1E, "Artemis", "Mission #6 - Artemis", &[16, 19]),
+    (0x1F, "Spiral", "Mission #9 - Spiral", &[14, 16, 19]),
+];

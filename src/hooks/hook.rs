@@ -619,6 +619,26 @@ fn set_relevant_key_items() {
                         );
                     }
                 }
+
+                // Artemis and Spiral spawn again in later missions only if the game thinks you
+                // don't have them. While their check isn't sent, clear the "picked up" flag (you
+                // keep the gun) so the pickup appears and can be collected for the check.
+                let client = core.connection.client().unwrap();
+                for (_, gun, loc, missions) in GUN_RESPAWNS.iter() {
+                    if missions.contains(&s.mission)
+                        && data.items.contains(*gun)
+                        && !client.checked_locations().any(|location| location.name() == *loc)
+                    {
+                        log::debug!(
+                            "Letting {} spawn in mission {} room {} for {}",
+                            gun,
+                            s.mission,
+                            s.room,
+                            loc
+                        );
+                        set_loc_chk_flg(gun, false);
+                    }
+                }
             }
         })
         .unwrap();

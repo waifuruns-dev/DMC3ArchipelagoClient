@@ -54,13 +54,19 @@ struct PoolEnemy {
     /// When swapped in, spawn with this variant instead of the replaced enemy's (variants mean
     /// different things per enemy: a Dullahan given an Enigma's variant 1 flies a scripted path)
     variant: Option<u32>,
+    /// A boss: while one is swapped into a room, the boss camera is turned off
+    boss: bool,
 }
 const fn e(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
-    PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true, plain_spawn: false, variant: None }
+    PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true, plain_spawn: false, variant: None, boss: false }
 }
 /// Added after the first enemizer test: spawned with method 0
 const fn e_plain(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
-    PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true, plain_spawn: true, variant: None }
+    PoolEnemy { id, name, file_sets, replaceable: true, spawnable: true, plain_spawn: true, variant: None, boss: false }
+}
+const fn boss(mut enemy: PoolEnemy) -> PoolEnemy {
+    enemy.boss = true;
+    enemy
 }
 const fn with_variant(mut enemy: PoolEnemy, variant: u32) -> PoolEnemy {
     enemy.variant = Some(variant);
@@ -68,7 +74,7 @@ const fn with_variant(mut enemy: PoolEnemy, variant: u32) -> PoolEnemy {
 }
 /// Only spawned through the test file (enemizer_force.txt), never by a seed
 const fn test_only(id: u32, name: &'static str, file_sets: &'static [u32]) -> PoolEnemy {
-    PoolEnemy { id, name, file_sets, replaceable: false, spawnable: false, plain_spawn: true, variant: None }
+    PoolEnemy { id, name, file_sets, replaceable: false, spawnable: false, plain_spawn: true, variant: None, boss: false }
 }
 const POOL: &[PoolEnemy] = &[
     e(0, "Hell Pride 1", HELL_FILE_SETS),
@@ -112,22 +118,26 @@ const POOL: &[PoolEnemy] = &[
     test_only(36, "Damned Chessmen Knight", &[12]),
     test_only(37, "Damned Chessmen Bishop", &[12]),
     test_only(38, "Damned Chessmen Rook", &[12]),
-    test_only(39, "Damned Chessmen Queen", &[13]),
-    test_only(40, "Damned Chessmen King", &[13]),
-    test_only(41, "Gigapede", &[14]),
-    test_only(43, "Cerberus", &[16]),
-    test_only(45, "Agni & Rudra", &[18]),
-    test_only(46, "Agni & Rudra Black", &[18]),
-    test_only(47, "Agni & Rudra Red", &[18]),
-    test_only(48, "Agni & Rudra Blue", &[18]),
-    test_only(49, "Nevan", &[19]),
-    test_only(50, "Geryon", &[20]),
-    test_only(51, "Beowulf", &[21]),
-    test_only(52, "Doppelganger", &[22]),
-    test_only(53, "Arkham", &[23]),
-    test_only(55, "Lady", &[25]),
-    with_variant(test_only(58, "Vergil", &[26]), 2), // Crimson spawns boss Vergil as variant 2
-    test_only(62, "Jester", &[27]),
+    boss(test_only(39, "Damned Chessmen Queen", &[13])),
+    boss(test_only(40, "Damned Chessmen King", &[13])),
+    boss(test_only(41, "Gigapede", &[14])),
+    boss(test_only(43, "Cerberus", &[16])),
+    boss(test_only(45, "Agni & Rudra", &[18])),
+    boss(test_only(46, "Agni & Rudra Black", &[18])),
+    boss(test_only(47, "Agni & Rudra Red", &[18])),
+    boss(test_only(48, "Agni & Rudra Blue", &[18])),
+    boss(test_only(49, "Nevan", &[19])),
+    boss(test_only(50, "Geryon", &[20])),
+    boss(test_only(51, "Beowulf", &[21])),
+    boss(test_only(52, "Doppelganger", &[22])),
+    boss(test_only(53, "Arkham", &[23])),
+    boss(test_only(55, "Lady", &[25])),
+    // The variant picks which Vergil fight it is. 58 alone in enemizer_force.txt is variant 2
+    // (what Crimson spawns); 58:0, 58:1 and 58:2 pick one.
+    boss(with_variant(test_only(58, "Vergil (variant 2)", &[26]), 2)),
+    boss(with_variant(test_only(58, "Vergil (variant 0)", &[26]), 0)),
+    boss(with_variant(test_only(58, "Vergil (variant 1)", &[26]), 1)),
+    boss(test_only(62, "Jester", &[27])),
 ];
 // Never swapped either way: Leviathan. Chessmen and bosses above are test-only for now.
 
@@ -142,24 +152,49 @@ fn patch_soul_eater_visibility() {
     }
 }
 
+/// Crimson's "Disable Boss Camera": dmc3.exe+55FD2 sets the boss camera target
+/// (mov [rbx+498],rax / mov [rbx+4B0],r12); NOP those 14 bytes. On while a swapped-in boss is in
+/// the room, off again on the next room change so real boss fights keep their camera.
+const BOSS_CAMERA_PATCH: usize = 0x55FD2;
+const BOSS_CAMERA_ORIGINAL: [u8; 14] =
+    [0x48, 0x89, 0x83, 0x98, 0x04, 0x00, 0x00, 0x4C, 0x89, 0xA3, 0xB0, 0x04, 0x00, 0x00];
+static BOSS_CAMERA_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn set_boss_camera_off(off: bool) {
+    if BOSS_CAMERA_OFF.swap(off, std::sync::atomic::Ordering::SeqCst) == off {
+        return;
+    }
+    for (i, byte) in BOSS_CAMERA_ORIGINAL.iter().enumerate() {
+        let value = if off { 0x90 } else { *byte };
+        unsafe { crate::utilities::replace_single_byte_with_base_addr(BOSS_CAMERA_PATCH + i, value) };
+    }
+    log::info!("Enemizer: boss camera {}", if off { "off (boss swapped into this room)" } else { "back on" });
+}
+
 /// Test switch: if enemizer_force.txt (next to the game) holds an enemy id from POOL, every
 /// replaceable spawn becomes that enemy. Read again on every room change.
-static FORCED_ENEMY: Mutex<Option<u32>> = Mutex::new(None);
+/// Index into POOL. The file holds an id, or id:variant for enemies with several entries.
+static FORCED_ENEMY: Mutex<Option<usize>> = Mutex::new(None);
 fn read_forced_enemy() {
     let path = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join("enemizer_force.txt")));
     let forced = path
         .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|text| text.trim().parse::<u32>().ok())
-        .filter(|id| pool_enemy(*id).is_some());
+        .and_then(|text| {
+            let text = text.trim().to_string();
+            let (id, variant) = match text.split_once(':') {
+                Some((id, variant)) => (id.trim().parse::<u32>().ok()?, Some(variant.trim().parse::<u32>().ok()?)),
+                None => (text.parse::<u32>().ok()?, None),
+            };
+            POOL.iter().position(|e| e.id == id && (variant.is_none() || e.variant == variant))
+        });
     let mut current = FORCED_ENEMY.lock().unwrap_or_else(|e| e.into_inner());
     if *current != forced {
         match forced {
-            Some(id) => log::warn!(
+            Some(index) => log::warn!(
                 "Enemizer test: every randomizable spawn is now {} ({})",
-                pool_enemy(id).map_or("?", |e| e.name),
-                id
+                POOL[index].name,
+                POOL[index].id
             ),
             None => log::info!("Enemizer test: forced enemy off"),
         }
@@ -183,6 +218,7 @@ static ROOM_STATE: Mutex<RoomState> = Mutex::new(RoomState { mission: 0, room: -
 pub(crate) fn reset_room() {
     let mut state = ROOM_STATE.lock().unwrap_or_else(|e| e.into_inner());
     *state = RoomState { mission: 0, room: -1, spawns: 0 };
+    set_boss_camera_off(false);
 }
 
 pub(crate) unsafe fn create_hooks() -> Result<(), MH_STATUS> {
@@ -243,20 +279,24 @@ extern "C" fn spawn_enemy_hook(this: usize, data: usize) -> usize {
         position[2]
     );
 
-    let Some((new_enemy, use_all_files)) = pick_replacement(enemy, mission, room, position) else {
+    let Some((pick, use_all_files)) = pick_replacement(enemy, mission, room, position) else {
         return unsafe { orig(this, data) };
     };
+    let new_enemy = pick.id;
+    if pick.boss {
+        set_boss_camera_off(true);
+    }
     let method_ptr = (data + 0x22) as *mut u16;
     let variant_ptr = (data + 0x28) as *mut u32;
-    let plain = pool_enemy(new_enemy).is_some_and(|e| e.plain_spawn);
-    let new_variant = pool_enemy(new_enemy).and_then(|e| e.variant).unwrap_or(variant);
+    let plain = pick.plain_spawn;
+    let new_variant = pick.variant.unwrap_or(variant);
     log::debug!(
         "Enemizer: M{} R{} #{} {} -> {} (spawn method {}, variant {})",
         mission,
         room,
         spawn_number,
         pool_enemy(enemy).map_or("?", |e| e.name),
-        pool_enemy(new_enemy).map_or("?", |e| e.name),
+        pick.name,
         if plain { 0 } else { spawn_method },
         new_variant
     );
@@ -284,7 +324,12 @@ extern "C" fn spawn_enemy_hook(this: usize, data: usize) -> usize {
 
 /// Picks the replacement for a spawn, or None to leave it as it is. The bool says whether it needs
 /// our full set of enemy files swapped in.
-fn pick_replacement(enemy: u32, mission: u32, room: i32, position: [f32; 4]) -> Option<(u32, bool)> {
+fn pick_replacement(
+    enemy: u32,
+    mission: u32,
+    room: i32,
+    position: [f32; 4],
+) -> Option<(&'static PoolEnemy, bool)> {
     let (mode, seed) = {
         let mapping = MAPPING.read().ok()?;
         let mapping = mapping.as_ref()?;
@@ -303,23 +348,23 @@ fn pick_replacement(enemy: u32, mission: u32, room: i32, position: [f32; 4]) -> 
 
     enemy_files::start_loading();
     let all_files = enemy_files::ready();
-    if let Some(id) = forced {
-        if id == 34 {
+    if let Some(index) = forced {
+        let forced = &POOL[index];
+        if forced.id == 34 {
             patch_soul_eater_visibility();
         }
         let has_files = all_files
             || enemy_files::loaded_file_sets()
-                .is_some_and(|loaded| pool_enemy(id).unwrap().file_sets.iter().any(|set| loaded.contains(set)));
-        return has_files.then_some((id, all_files));
+                .is_some_and(|loaded| forced.file_sets.iter().any(|set| loaded.contains(set)));
+        return has_files.then_some((forced, all_files));
     }
-    let choices: Vec<u32> = if all_files {
-        POOL.iter().filter(|e| e.spawnable).map(|e| e.id).collect()
+    let choices: Vec<&'static PoolEnemy> = if all_files {
+        POOL.iter().filter(|e| e.spawnable).collect()
     } else {
         // Not ready yet: only enemies whose files the game itself has loaded
         let loaded = enemy_files::loaded_file_sets()?;
         POOL.iter()
             .filter(|e| e.spawnable && e.file_sets.iter().any(|set| loaded.contains(set)))
-            .map(|e| e.id)
             .collect()
     };
     if choices.len() < 2 {
@@ -340,7 +385,7 @@ fn pick_replacement(enemy: u32, mission: u32, room: i32, position: [f32; 4]) -> 
     };
     let hash = mix(seed ^ mix((mission as u64) << 48 ^ (room as u32 as u64) << 32 ^ key));
     let pick = choices[(hash % choices.len() as u64) as usize];
-    if pick == 34 {
+    if pick.id == 34 {
         patch_soul_eater_visibility();
     }
     Some((pick, all_files))

@@ -467,11 +467,50 @@ pub(crate) fn enforce_skills() {
         return;
     };
     let _ = CharacterData::with_mut(|c| {
+        // Keep the moves the game gives for the current style level (Swordmaster/Gunslinger)
+        let mut expected = expected;
+        for (index, flags) in style_level_moves(c.style, c.style_level) {
+            expected[*index] |= flags;
+        }
         if c.expertise != expected {
             log::debug!("Game reset Dante's skills, re-applying received skills");
             c.expertise = expected;
         }
     });
+}
+
+/// Skill flags the game adds on top of Dante's skills for his style level (same as DMC3 Crimson's
+/// expertise helpers). style: 0 Swordmaster, 1 Gunslinger; level: 0 = level 1.
+fn style_level_moves(style: u32, level: u32) -> &'static [(usize, u32)] {
+    const SWORDMASTER_2: &[(usize, u32)] = &[
+        (0, 0x8000),     // Sword Pierce
+        (1, 0x1000),     // Crystal
+        (2, 0x1000_0004), // Crawler, Feedback
+        (3, 0x3000_0000), // Ground and Air Volcano
+    ];
+    const SWORDMASTER_3: &[(usize, u32)] = &[
+        (0, 0x8000),     // Sword Pierce
+        (1, 0x5000),     // Crystal, Ice Age
+        (2, 0x5000_000C), // Crawler, Tempest, Feedback, Distortion
+        (3, 0x3000_0000), // Ground and Air Volcano
+        (4, 0x1),        // Real Impact
+        (6, 0x100),      // Dance Macabre
+    ];
+    const GUNSLINGER_2: &[(usize, u32)] = &[
+        (4, 0x400_0000), // Sphere
+        (5, 0x1000),     // Grapple
+    ];
+    const GUNSLINGER_3: &[(usize, u32)] = &[
+        (4, 0x404_0000), // Sphere, Shotgun Stinger
+        (5, 0x1002),     // Grapple, Sniper
+    ];
+    match (style, level) {
+        (0, 1) => SWORDMASTER_2,
+        (0, 2) => SWORDMASTER_3,
+        (1, 1) => GUNSLINGER_2,
+        (1, 2) => GUNSLINGER_3,
+        _ => &[],
+    }
 }
 
 pub(crate) fn clear_expected_skills() {

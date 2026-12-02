@@ -455,8 +455,10 @@ pub(crate) fn add_consumable(item: Item) {
 
 pub(crate) fn give_red_orbs(orbs: i32) {
     log::debug!("Giving {} orbs", orbs);
-    if SessionData::with_mut(|session| session.red_orbs += orbs).is_err() {
+    // The game's Red Orb counter tops out at 999,999
+    const MAX_RED_ORBS: i32 = 999_999;
+    if SessionData::with_mut(|session| session.red_orbs = (session.red_orbs + orbs).min(MAX_RED_ORBS)).is_err() {
         log::warn!("Failed to give red orbs for session data");
     };
-    if MissionData::with_mut(|m| m.red_orbs += orbs).is_err() {};
+    if MissionData::with_mut(|m| m.red_orbs = (m.red_orbs + orbs).min(MAX_RED_ORBS)).is_err() {};
 }

@@ -510,9 +510,10 @@ pub fn handle_received_items_packet(
                         0x01..0x04 => {
                             if item.index() >= CURRENT_INDEX.load(Ordering::SeqCst) as usize {
                                 let orbs = match item.item().as_item_id() {
-                                    1 => 1000,
-                                    2 => 2500,
-                                    3 => 5000,
+                                    // Rebalanced so orb items pay for most of the shop checks
+                                    1 => 10000,
+                                    2 => 15000,
+                                    3 => 20000,
                                     _ => unreachable!(),
                                 };
                                 game_manager::give_red_orbs(orbs);
